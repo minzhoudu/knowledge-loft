@@ -125,6 +125,7 @@ export const projects = [
             'Bus seat reservations in React, deployed on Netlify, with serverless functions that email each booking request to the bus station.',
         year: 2020,
         skills: ['react', 'netlify', 'serverless'],
+        links: [{ label: 'eurocompass.rs', href: 'https://eurocompass.rs/' }],
     },
 ];
 
@@ -147,6 +148,10 @@ export const companies = [
             'postgresql',
             'gcp',
             'terraform',
+        ],
+        links: [
+            { label: 'florbs.io', href: 'https://florbs.io/' },
+            { label: 'app.florbs.ai', href: 'https://app.florbs.ai/' },
         ],
     },
     {
