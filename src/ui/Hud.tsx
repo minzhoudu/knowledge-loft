@@ -13,6 +13,7 @@ import {
     toggleFullscreen,
 } from '@/world/player/input';
 import { about } from '@/content';
+import { typingInitials } from '@/world/arcade/machine';
 import { SEATS } from '@/world/seats/seats';
 import { lightsOn } from '@/world/switches/state';
 import { Clock, EnvironmentControls, useWeatherFeed } from './Clock';
@@ -84,6 +85,8 @@ export function Hud() {
                 e.target instanceof HTMLElement &&
                 e.target.closest('input, textarea, [contenteditable="true"]');
             if (typing && e.code !== 'Escape') return;
+            // The same at the arcade while you enter your initials (E, M, F are letters too).
+            if (s.seat === 'lobby-arcade' && typingInitials() && e.code !== 'Escape') return;
             if (
                 e.code === 'Tab' &&
                 !s.constellation &&

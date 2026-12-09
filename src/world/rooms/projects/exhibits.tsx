@@ -2,7 +2,7 @@
 
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CanvasTexture, SRGBColorSpace, type Group } from 'three';
+import { CanvasTexture, MeshStandardMaterial, SRGBColorSpace, type Group } from 'three';
 import { companies, skillName, type Project } from '@/content';
 import { Block } from '@/world/greybox/Block';
 import { Model } from '@/world/models/Model';
@@ -33,6 +33,8 @@ type Display = {
 
 export const DISPLAYS: Record<string, Display> = {
     'knowledge-loft': { items: <MiniLoft /> },
+    // A welded garden gate in miniature: the kind of job the app plans.
+    'dads-workshop': { items: <MiniGate /> },
     'florbs-workspace-security': {
         items: <Model name="padlock" scale={0.75} rotationY={0.35} collider={false} />,
     },
@@ -320,6 +322,66 @@ function roundRect(
     g.beginPath();
     g.roundRect(x, y, w, h, r);
     g.fill();
+}
+
+/**
+ * Dad's Workshop's exhibit: a steel gate between two posts, built from boxes
+ * the way a real one is built from straight tubes: a frame, a middle rail
+ * and evenly spaced pickets. Every piece shares one painted-steel material.
+ */
+function MiniGate() {
+    const tube = 0.016; // frame tubes
+    const picket = 0.008;
+    const post = 0.024;
+    const left = -0.17;
+    const right = 0.17;
+    const bottom = 0.045;
+    const top = 0.31;
+    const middle = (bottom + top) / 2;
+    const width = right - left;
+    const height = top - bottom;
+
+    // Pickets spaced evenly across the clear width between the stiles.
+    const clear0 = left + tube;
+    const count = 7;
+    const step = (width - 2 * tube) / (count + 1);
+
+    type Vec3 = [number, number, number];
+    const bars: { size: Vec3; at: Vec3 }[] = [
+        // posts, on a base plate
+        { size: [post, 0.37, post], at: [-0.2, 0.195, 0] },
+        { size: [post, 0.37, post], at: [0.2, 0.195, 0] },
+        { size: [0.46, 0.01, 0.11], at: [0, 0.005, 0] },
+        // the leaf's frame
+        { size: [width, tube, tube], at: [0, top - tube / 2, 0] },
+        { size: [width, tube, tube], at: [0, bottom + tube / 2, 0] },
+        { size: [width - 2 * tube, tube, tube], at: [0, middle, 0] },
+        { size: [tube, height, tube], at: [left + tube / 2, middle, 0] },
+        { size: [tube, height, tube], at: [right - tube / 2, middle, 0] },
+        // pickets between the rails
+        ...Array.from({ length: count }, (_, i) => ({
+            size: [picket, height - 2 * tube, picket] as Vec3,
+            at: [clear0 + step * (i + 1), middle, 0] as Vec3,
+        })),
+    ];
+
+    const steel = useMemo(
+        () => new MeshStandardMaterial({ color: '#33373c', metalness: 0.6, roughness: 0.45 }),
+        [],
+    );
+    useEffect(() => () => steel.dispose(), [steel]);
+
+    return (
+        <group rotation-y={0.35}>
+            {bars.map(({ size, at }, i) => (
+                // A fixed list, so the index is a stable key (the middle picket
+                // and the middle rail share a centre).
+                <mesh key={i} position={at} material={steel} castShadow>
+                    <boxGeometry args={size} />
+                </mesh>
+            ))}
+        </group>
+    );
 }
 
 /**

@@ -11,6 +11,19 @@ pnpm dev          # http://localhost:3000
 
 Add `?debug` to the URL to see every physics collider as a wireframe.
 
+## Environment
+
+Everything is optional locally; each feature falls back quietly without its variable. Set them in `.env.local` (never committed) and in the host's settings.
+
+| Variable            | For                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY` | the AI kiosk in the lobby                                                             |
+| `GITHUB_TOKEN`      | the contribution calendar on the GitHub wall                                          |
+| `DATABASE_URL`      | the arcade's high scores (Postgres, e.g. Neon). Locally, an in-memory list without it |
+| `ARCADE_SECRET`     | signs the arcade's run tickets. Required in production; any long random string        |
+
+After connecting a database, create its tables once with `pnpm db:setup` (runs `db/schema.sql`).
+
 ## Stack
 
 | Concern           | Choice                                     |

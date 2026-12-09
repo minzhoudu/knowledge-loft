@@ -35,6 +35,7 @@ import {
     SIDE,
     WIDTH,
 } from './cabinet';
+import { loadBoard } from './leaderboard';
 import { machine, pad } from './machine';
 
 /**
@@ -267,12 +268,26 @@ function ArcadeScreen() {
     const sinceDraw = useRef(0);
     const glass = useRef<Mesh>(null);
 
-    // Enter or Space presses start, while you're at the machine.
+    // Enter or Space presses start, while you're at the machine. Entering
+    // initials, letters type, ↑ ↓ change the letter and ← → (or Backspace) move.
     useEffect(() => {
         function onKey(e: KeyboardEvent) {
             const s = useWorld.getState();
-            if (s.seat !== 'lobby-arcade' || s.seatPhase !== 'seated' || e.repeat) return;
-            if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') {
+            if (s.seat !== 'lobby-arcade' || s.seatPhase !== 'seated') return;
+            const start = e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter';
+            if (machine.phase === 'initials') {
+                const letter = /^Key([A-Z])$/.exec(e.code)?.[1];
+                if (letter) {
+                    if (!e.repeat) machine.typeLetter(letter);
+                } else if (e.code === 'ArrowUp') machine.letterStep(1);
+                else if (e.code === 'ArrowDown') machine.letterStep(-1);
+                else if (e.code === 'ArrowLeft' || e.code === 'Backspace') machine.moveSlot(-1);
+                else if (e.code === 'ArrowRight') machine.moveSlot(1);
+                else if (start) {
+                    if (!e.repeat) machine.press();
+                } else return;
+                e.preventDefault();
+            } else if (start && !e.repeat) {
                 e.preventDefault();
                 machine.press();
             }
@@ -280,6 +295,13 @@ function ArcadeScreen() {
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, []);
+
+    // The high scores: loaded with the lobby, and again each time you step up
+    // to play, so the table on the screen is never far behind.
+    const atMachine = useWorld((s) => s.seat === 'lobby-arcade' && s.seatPhase === 'seated');
+    useEffect(() => {
+        loadBoard();
+    }, [atMachine]);
 
     useFrame(({ camera }, delta) => {
         const s = useWorld.getState();
@@ -300,7 +322,7 @@ function ArcadeScreen() {
         if (!playing && sinceDraw.current < 1 / 30) return;
         sinceDraw.current = 0;
         const prompt = !playing ? 'STEP UP TO PLAY' : s.touch ? 'TAP START' : 'PRESS ENTER';
-        machine.draw(g, font, prompt);
+        machine.draw(g, font, prompt, s.touch);
         // Tell three.js the canvas changed (through the mesh: React's rules
         // keep values made during render, like the texture, read-only).
         const m = glass.current?.material as ShaderMaterial | undefined;

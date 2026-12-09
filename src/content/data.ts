@@ -44,6 +44,26 @@ export const projects = [
         featured: true,
     },
     {
+        slug: 'dads-workshop',
+        title: "Dad's Workshop",
+        summary:
+            "A CAD and quoting tool for my dad's metal shop. Gates, fences, trailers, carports and stairs come from resizable templates or are drawn bar by bar in a 2D editor with snapping, equal-gap guides and real miter and butt joints, then checked in 3D. Every project gets a dimensioned blueprint, a cutting plan for 6 m stock bars, a printable shop sheet and a customer quote, priced from steel prices refreshed from a shop's public listings.",
+        year: 2026,
+        skills: [
+            'nextjs',
+            'react',
+            'typescript',
+            'threejs',
+            'postgresql',
+            'drizzle',
+            'better-auth',
+            'tailwind',
+            'docker',
+            'vercel',
+            'neon',
+        ],
+    },
+    {
         slug: 'knowledge-loft',
         title: 'Knowledge Loft',
         summary:

@@ -1,4 +1,6 @@
+import { allowedInitials } from '@/leaderboard/rules';
 import { PIXELS } from './cabinet';
+import type { Scores } from './leaderboard';
 
 /**
  * PUNCTURE RUN, the game in the lobby's arcade cabinet.
@@ -15,10 +17,13 @@ import { PIXELS } from './cabinet';
  *
  * Between games it plays itself (attract mode, like real cabinets did to
  * pull in players): a simple autopilot steers for whichever lane is clear
- * the furthest ahead.
+ * the furthest ahead, and now and then the high-score table comes up.
+ *
+ * A score that makes the table asks for your initials, three letters, the
+ * way arcades always did (leaderboard.ts sends them in).
  */
 
-export type Phase = 'attract' | 'countdown' | 'playing' | 'over';
+export type Phase = 'attract' | 'countdown' | 'playing' | 'over' | 'initials' | 'board';
 export type Sound = 'count' | 'go' | 'pickup' | 'puncture' | 'crash' | 'bump' | 'over';
 
 type Kind = 'nails' | 'pothole' | 'cone' | 'car' | 'tyre';
@@ -53,6 +58,11 @@ const ACCEL = 5; // speed gained per second of driving
 const STEER = 190; // sideways pixels per second at full lock
 const LIVES = 3;
 const BEST_KEY = 'puncture-run-best';
+const INITIALS_KEY = 'puncture-run-initials';
+const A = 'A'.charCodeAt(0);
+/** In attract mode: the title for this long, then the high scores, and round again. */
+const TITLE_FOR = 10;
+const CYCLE = 16;
 
 const SIZE: Record<Kind, [number, number]> = {
     nails: [24, 10],
@@ -72,6 +82,13 @@ export class Game {
     t = 0;
     best = 0;
     newBest = false;
+    /** This run's score makes the high-score table: initials next. */
+    qualified = false;
+    /** The initials being entered, and which of the three letters is being set. */
+    letters = ['A', 'A', 'A'];
+    slot = 0;
+    /** Seconds left of "try another" (initials that aren't allowed). */
+    private rejected = 0;
 
     private speed = START_SPEED;
     private distance = 0;
@@ -92,7 +109,10 @@ export class Game {
     /** The last steering input, for the joystick on the control panel. */
     steer = 0;
 
-    constructor(private onSound: (sound: Sound) => void) {
+    constructor(
+        private onSound: (sound: Sound) => void,
+        private scores: Scores,
+    ) {
         try {
             this.best = Number(localStorage.getItem(BEST_KEY)) || 0;
         } catch {
@@ -105,11 +125,20 @@ export class Game {
         return Math.floor(this.distance / 8) + this.bonus;
     }
 
-    /** The start button: begin a game, or another one after game over. */
+    /**
+     * The start button: begin a game, or another one after game over. While
+     * entering initials it locks in the letter (and after the third, the lot).
+     */
     press() {
-        if (this.phase === 'attract' || (this.phase === 'over' && this.t > 1)) {
+        if (this.phase === 'initials') return this.confirmLetter();
+        const ready =
+            this.phase === 'attract' ||
+            (this.phase === 'over' && this.t > 1 && !this.qualified) ||
+            (this.phase === 'board' && this.t > 1);
+        if (ready) {
             this.resetRun();
             this.speed = 0;
+            this.scores.start();
             this.setPhase('countdown');
         }
     }
@@ -119,6 +148,65 @@ export class Game {
         if (this.phase === 'attract') return;
         this.resetRun();
         this.setPhase('attract');
+    }
+
+    // ---- Initials ---------------------------------------------------------
+
+    /** ◀ ▶ on a phone, ↑ ↓ on a keyboard: the current letter one along the alphabet. */
+    letterStep(dir: -1 | 1) {
+        if (this.phase !== 'initials') return;
+        const i = this.letters[this.slot].charCodeAt(0) - A;
+        this.letters[this.slot] = String.fromCharCode(A + ((i + dir + 26) % 26));
+        this.onSound('count');
+    }
+
+    /** A letter typed on a keyboard: set it and move on to the next. */
+    typeLetter(letter: string) {
+        if (this.phase !== 'initials') return;
+        this.letters[this.slot] = letter;
+        if (this.slot < 2) this.slot++;
+        this.onSound('count');
+    }
+
+    /** Back or forward a letter (Backspace, or ← →). */
+    moveSlot(dir: -1 | 1) {
+        if (this.phase === 'initials') this.slot = clamp(this.slot + dir, 0, 2);
+    }
+
+    private enterInitials() {
+        let last = '';
+        try {
+            last = localStorage.getItem(INITIALS_KEY) ?? '';
+        } catch {
+            // not remembered: start from AAA
+        }
+        this.letters = allowedInitials(last) ? last.split('') : ['A', 'A', 'A'];
+        this.slot = 0;
+        this.rejected = 0;
+        this.setPhase('initials');
+    }
+
+    private confirmLetter() {
+        if (this.slot < 2) {
+            this.slot++;
+            this.onSound('count');
+            return;
+        }
+        const initials = this.letters.join('');
+        if (!allowedInitials(initials)) {
+            this.rejected = 1.5;
+            this.onSound('bump');
+            return;
+        }
+        try {
+            localStorage.setItem(INITIALS_KEY, initials); // offered again next time
+        } catch {
+            // fine: next time starts from AAA
+        }
+        this.scores.submit(initials, this.score);
+        this.qualified = false;
+        this.onSound('pickup');
+        this.setPhase('board');
     }
 
     /**
@@ -141,10 +229,13 @@ export class Game {
                 this.setPhase('playing');
             }
         }
-        if (this.phase === 'over') {
-            if (this.t > 10) this.abandon(); // nobody pressed start: back to the demo
+        if (this.phase === 'over' && this.qualified && this.t > 1.6) this.enterInitials();
+        // Nobody pressed start: back to the demo. (Entering initials waits for you.)
+        if ((this.phase === 'over' || this.phase === 'board') && this.t > 10) this.abandon();
+        if (this.phase === 'over' || this.phase === 'initials' || this.phase === 'board') {
             this.speed = Math.max(0, this.speed - 400 * dt);
         }
+        this.rejected = Math.max(0, this.rejected - dt);
 
         const driving = this.phase === 'playing' || demo;
         if (driving) {
@@ -200,6 +291,7 @@ export class Game {
         this.popups = [];
         this.nextRow = 120;
         this.newBest = false;
+        this.qualified = false;
     }
 
     /** A row of trouble across the road, always with at least one way through. */
@@ -310,6 +402,7 @@ export class Game {
                         // not remembered; fine
                     }
                 }
+                this.qualified = this.scores.qualifies(this.score);
                 this.onSound('over');
                 this.setPhase('over');
                 return;
@@ -352,9 +445,10 @@ export class Game {
 
     /**
      * Draw a frame. `prompt` is the blinking line in attract mode and after
-     * game over ("PRESS ENTER", "TAP START", or a hint to walk up).
+     * game over ("PRESS ENTER", "TAP START", or a hint to walk up); `touch`
+     * picks the hint for entering initials (buttons, or a keyboard).
      */
-    draw(g: CanvasRenderingContext2D, font: string, prompt: string) {
+    draw(g: CanvasRenderingContext2D, font: string, prompt: string, touch: boolean) {
         g.save();
         if (this.shake > 0) {
             const s = this.shake * 10;
@@ -366,8 +460,9 @@ export class Game {
         this.drawRoad(g);
         for (const th of this.things) this.drawThing(g, th);
         const blink = this.invulnerable > 0 && Math.floor(this.invulnerable * 12) % 2 === 0;
-        if (!blink && this.phase !== 'over') drawCar(g, this.carX, CAR.y, '#f08c2e', this.carVX);
-        if (this.phase === 'over') this.drawWreck(g);
+        const ended = this.phase === 'over' || this.phase === 'initials' || this.phase === 'board';
+        if (!blink && !ended) drawCar(g, this.carX, CAR.y, '#f08c2e', this.carVX);
+        if (ended) this.drawWreck(g);
         g.restore();
 
         for (const p of this.popups) {
@@ -378,7 +473,12 @@ export class Game {
 
         this.drawHud(g, font);
         const flash = Math.floor(this.t * 2.5) % 2 === 0;
-        if (this.phase === 'attract') this.drawTitle(g, font, prompt, flash);
+        if (this.phase === 'attract') {
+            const table = this.scores.entries;
+            if (table?.length && this.t % CYCLE >= TITLE_FOR)
+                this.drawBoard(g, font, prompt, flash);
+            else this.drawTitle(g, font, prompt, flash);
+        }
         if (this.phase === 'countdown') {
             const n = 3 - Math.floor(this.t);
             text(g, font, String(n), W / 2, H / 2 - 10, 54, '#ffd75e');
@@ -387,6 +487,8 @@ export class Game {
             text(g, font, 'GO!', W / 2, H / 2 - 10, 46, '#7fd18b');
         }
         if (this.phase === 'over') this.drawOver(g, font, prompt, flash);
+        if (this.phase === 'initials') this.drawInitials(g, font, touch, flash);
+        if (this.phase === 'board') this.drawBoard(g, font, prompt, flash);
     }
 
     private drawRoad(g: CanvasRenderingContext2D) {
@@ -527,7 +629,8 @@ export class Game {
         text(g, font, 'PUNCTURE', W / 2, 98, 30, '#f08c2e');
         text(g, font, 'RUN', W / 2, 128, 30, '#ffd75e');
         text(g, font, 'DODGE NAILS  GRAB SPARES', W / 2, 158, 9, '#d9d4c7');
-        text(g, font, `HI ${String(this.best).padStart(6, '0')}`, W / 2, 178, 11, '#7fd18b');
+        const hi = Math.max(this.best, this.scores.entries?.[0]?.score ?? 0);
+        text(g, font, `HI ${String(hi).padStart(6, '0')}`, W / 2, 178, 11, '#7fd18b');
         if (flash) text(g, font, prompt, W / 2, 202, 12, '#ffffff');
     }
 
@@ -538,8 +641,55 @@ export class Game {
         text(g, font, `SCORE ${this.score}`, W / 2, 140, 13, '#ffd75e');
         text(g, font, `BEST  ${this.best}`, W / 2, 160, 13, '#7fd18b');
         if (this.newBest && flash) text(g, font, 'NEW BEST!', W / 2, 182, 12, '#ffffff');
-        if (this.t > 1 && (!this.newBest || !flash))
+        if (this.t > 1 && !this.qualified && (!this.newBest || !flash))
             text(g, font, prompt, W / 2, 202, 11, '#d9d4c7');
+    }
+
+    private drawInitials(
+        g: CanvasRenderingContext2D,
+        font: string,
+        touch: boolean,
+        flash: boolean,
+    ) {
+        panel(g, 64, 180);
+        text(g, font, 'NEW HIGH SCORE!', W / 2, 88, 16, flash ? '#ffffff' : '#ffd75e');
+        text(g, font, `SCORE ${this.score}`, W / 2, 110, 12, '#d9d4c7');
+        text(g, font, 'ENTER YOUR INITIALS', W / 2, 134, 10, '#7fd18b');
+        this.letters.forEach((letter, i) => {
+            const x = W / 2 + (i - 1) * 36;
+            const current = i === this.slot;
+            text(g, font, letter, x, 170, 32, current ? '#ffffff' : '#f08c2e');
+            if (current && flash) {
+                g.fillStyle = '#ffffff';
+                g.fillRect(x - 11, 190, 22, 3);
+            }
+        });
+        const hint = touch ? '< > LETTER   START OK' : 'TYPE THEM   ENTER OK';
+        if (this.rejected > 0) text(g, font, 'TRY ANOTHER', W / 2, 218, 11, '#ff6b5e');
+        else text(g, font, hint, W / 2, 218, 9, '#d9d4c7');
+    }
+
+    /** The high-score table: in attract mode now and then, and after you've entered your initials. */
+    private drawBoard(g: CanvasRenderingContext2D, font: string, prompt: string, flash: boolean) {
+        const table = this.scores.entries ?? [];
+        // Straight after entering your initials, your row flashes.
+        const mine = this.phase === 'board' ? this.scores.mine : -1;
+        panel(g, 32, 240);
+        text(g, font, 'HI SCORES', W / 2, 52, 18, '#ffd75e');
+        if (!table.length) text(g, font, 'BE THE FIRST!', W / 2, 150, 12, '#d9d4c7');
+        table.forEach((entry, i) => {
+            // A monospace font, so padding the columns lines them up.
+            const rank = String(i + 1).padStart(2);
+            const row = `${rank}  ${entry.initials}  ${String(entry.score).padStart(6)}`;
+            const color =
+                i === mine ? (flash ? '#ffffff' : '#7fd18b') : i === 0 ? '#f08c2e' : '#d9d4c7';
+            text(g, font, row, W / 2, 80 + i * 17, 12, color);
+        });
+        if (this.phase === 'board' && this.scores.saving) {
+            text(g, font, 'SAVING...', W / 2, 258, 10, '#7fd18b');
+        } else if (flash && (this.phase === 'attract' || this.t > 1)) {
+            text(g, font, prompt, W / 2, 258, 10, '#ffffff');
+        }
     }
 }
 
@@ -560,6 +710,15 @@ function text(
     g.fillText(s, x + 1, y + 1);
     g.fillStyle = color;
     g.fillText(s, x, y);
+}
+
+/** The dark box behind a screen of text, with the orange frame. */
+function panel(g: CanvasRenderingContext2D, y: number, h: number) {
+    g.fillStyle = 'rgba(8,8,14,0.8)';
+    g.fillRect(16, y, W - 32, h);
+    g.strokeStyle = '#f08c2e';
+    g.lineWidth = 2;
+    g.strokeRect(17, y + 1, W - 34, h - 2);
 }
 
 function ellipse(g: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number) {
