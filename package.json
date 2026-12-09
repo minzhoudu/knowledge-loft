@@ -10,10 +10,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "models": "node scripts/build-models.mjs",
-    "textures": "node scripts/fetch-textures.mjs"
+    "textures": "node scripts/fetch-textures.mjs",
+    "db:setup": "node --env-file=.env.local scripts/db-setup.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@neondatabase/serverless": "1.2.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",

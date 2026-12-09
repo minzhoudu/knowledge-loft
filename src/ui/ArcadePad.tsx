@@ -30,6 +30,8 @@ export function ArcadePad({ touch }: { touch: boolean }) {
 
     const hold = (side: 'left' | 'right') => ({
         onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+            // Entering initials, each tap is a letter along the alphabet instead.
+            if (machine.phase === 'initials') return machine.letterStep(side === 'left' ? -1 : 1);
             e.currentTarget.setPointerCapture(e.pointerId);
             pad[side] = true;
         },
